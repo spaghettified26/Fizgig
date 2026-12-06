@@ -652,6 +652,26 @@ class SenseNovaU16Driver(FamilyDriver):
         return torch.randn((1, 3, height, width),
                            generator=torch.Generator().manual_seed(seed))
 
+    @staticmethod
+    def _home_speed_lora(dit, device):
+        """Put the preview speed LoRA on the device this render runs on.
+
+        The trainer parks it on the host between preview rounds and re-homes it before rendering,
+        taking the device from the DiT's first parameter. On the resident int8 build that parameter
+        IS the parked adapter: the ConvRot weights are buffers, so block 0's ``q_proj`` adapter
+        leads the parameter list from the host. Measured on the published file with the vendor's
+        8-step adapter loaded — first parameter ``cpu``, the render ``cuda:0``, and the first
+        preview of every epoch dying in ``F.linear`` with the adapter still on the host. The family
+        already keeps its own answer to where the DiT runs (``_compute_device``, above); the
+        adapter now takes the same answer as the sample does, so the move and the render cannot
+        disagree about where the render is.
+        """
+        from fizgig.families.train import SPEED          # a driver reaching shared internals: minimax/driver.py:336
+        for m in dit.modules():
+            adapters = getattr(m, "adapters", None)
+            if isinstance(adapters, nn.ModuleDict) and SPEED in adapters:
+                adapters[SPEED].to(device)
+
     @torch.no_grad()
     def generate(self, dit, cond: dict, width: int, height: int, *, steps: int, seed: int,
                  cfg: float = 1.0, neg_cond=None, sigmas=None, options=(), noise=None,
@@ -696,7 +716,9 @@ class SenseNovaU16Driver(FamilyDriver):
         if noise is None:
             noise = self.initial_noise(seed, width, height)
         x = sampling.noise_scaling(schedule[0], noise.float(), torch.zeros(shape)).float()
-        x = x.to(_compute_device(dit, x.device))
+        device = _compute_device(dit, x.device)
+        self._home_speed_lora(dit, device)
+        x = x.to(device)
         for i in range(steps):
             if on_step is not None:
                 on_step(i, steps)

@@ -44,7 +44,7 @@ Two things are deliberately absent, and the absence is the finding rather than a
   No licence text. `sensenova/SenseNova-U1.6-8B-MoT` is apache-2.0 and the Comfy-Org build inherits it;
   docs/SENSENOVA_U16.md is the only place that may say so, and no hint or `model_note` here carries any.
 """
-from .description import FamilyDescription, LoRAFormat, ModelFile, SamplingSettings
+from .description import FamilyDescription, LoRAFormat, ModelFile, SamplingSettings, SpeedLoRA
 # No model code is imported here at all: checks/test_sensenova_import_torch_free.py keeps proving this
 # description loads from a fresh interpreter with torch blocked at the import hook.
 
@@ -72,12 +72,11 @@ _ADAPTER = "loras/sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors"
 #       refuses a bf16 file by name (driver.load_dit). A third download the app then rejects is
 #       a worse silent-no than no download at all, so there is no alt row and no alt label.
 #     loras/sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors         814,855,596 B — the vendor's 8-step
-#       adapter. It is the second sampling arm below, but deliberately NOT a `speed_loras` entry yet:
-#       that would surface a Speed-ups tick, a strength box and preview behaviour nobody has judged on
-#       a card. Judging it is a card measurement, and the adapter's resolution scaling rides on it
-#       as a FamilyOption. It is
-#       also the measurement behind the LoRA naming further down — 882 tensors over exactly 294 block
-#       Linears, rank 128, a 0-dim BF16 alpha of 8.0 on each, and nothing outside those 294.
+#       adapter: the `speed_loras` entry below, and the file the second sampling arm loads. Its
+#       numbers come off the released workflow (node 27 at strength 1, nodes 35 and 38 at 8 steps and
+#       CFG 1), and its header is the measurement behind the LoRA naming further down — 882 tensors
+#       over exactly 294 block Linears, rank 128, a 0-dim BF16 alpha of 8.0 on each, and nothing
+#       outside those 294. Fetched with the family, like every other speed LoRA here.
 #     README.md, .gitattributes — not model files.
 #
 #   sensenova/SenseNova-U1.6-8B-MoT
@@ -205,6 +204,29 @@ SENSENOVA_U16 = FamilyDescription(
             hint="Nothing to set: the text encoder is the understanding branch of the same file — the "
                  "same 42 layers with the generation-side names dropped. It ships in the checkpoint "
                  "above.",
+        ),
+        # A default download, like every other speed LoRA in the house (krea2.py:56-58,
+        # moss_image.py:108-111, qwen_image.py:80, fibo2.py:101, minimax.py:245, anima.py:76 — all
+        # `fetch_optional=False`): it joins the DiT row the Download button already fetches, and the
+        # 0.81 GB is what the family pays for having the arm. The Samples tab's strength box, not the
+        # fetch, is what decides whether a preview uses it.
+        ModelFile(
+            pref_key="sensenova_turbo_lora",
+            label="Turbo LoRA (8-step)",
+            required=False,
+            repo=_COMFY,
+            path=_ADAPTER,
+            size_gb=0.81,
+            note="The vendor's 8-step adapter — the file the released workflow's Turbo arm loads.",
+            role="speed_lora",
+            fetch_optional=False,
+            hint="Comfy-Org's copy of the vendor's 8-step DMD adapter (its header records a DMD EMA "
+                 "checkpoint off a 65,000-step run). Fetched with the family; the Samples tab's Turbo "
+                 "strength box decides whether previews use it — 1 renders in 8 steps at CFG 1, 0 "
+                 "keeps the Quality arm's 50 steps at CFG 4. Previews only — it never touches the "
+                 "saved LoRA.",
+            download_note="~0.81 GB - Comfy-Org/SenseNova-U1, loras/"
+                          "sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors",
         ),
     ),
 
@@ -338,9 +360,9 @@ SENSENOVA_U16 = FamilyDescription(
             name="Turbo (8-step adapter)", steps=8, cfg=1.0, sampler="euler", scheduler="simple",
             negative_prompt=True,
             note="The template's Turbo arm: node 27's LoraLoaderModelOnly hangs off switch 41's "
-                 "on_true, and nodes 35 and 38 bring 8 steps at CFG 1. Not a speed_loras entry yet — "
-                 "surfacing one would bring a Speed-ups tick, a strength box and preview behaviour "
-                 "that nobody has judged on a card.",
+                 "on_true, and nodes 35 and 38 bring 8 steps at CFG 1. It is also the `speed_loras` "
+                 "entry below, so the Samples tab can render it — the arm's numbers are the "
+                 "workflow's, its taste is still unjudged on a card.",
             source=_TEMPLATE + " nodes 35 (PrimitiveInt 8), 38 (PrimitiveFloat 1.0), 27 "
                    "(LoraLoaderModelOnly sensenova_u1.6_8b_mot_8step_lora_bf16, strength 1)",
         ),
@@ -360,6 +382,38 @@ SENSENOVA_U16 = FamilyDescription(
     samples_text=(("sampler", "euler on the simple scheduler (in ComfyUI: euler / simple) — both are "
                               "hard-coded in the released workflow; only steps and CFG move between "
                               "the Quality and Turbo arms"),),
+
+    # ---- the vendor's speed LoRA -----------------------------------------------------------------
+    # The second sampling arm as a first-class entry so the Samples tab can offer it. Nothing here is
+    # picked: the arm's own numbers, and 1.0 is the vendor's operating point because the loader scales
+    # an adapter by alpha/rank (lora.py:554) against this file's alpha 8.0 on rank 128. Unmeasured is
+    # whether the renders please — nobody has looked at the 8-step arm on a card — which is what the
+    # strength box (0 = off) is for. No `preview_speed_strength` and no `preview_speed_steps`: the
+    # entry's own 1.0 and 8 are the workflow's numbers, so there is nothing to override.
+    speed_loras=(
+        SpeedLoRA(
+            name="SenseNova U1.6 Turbo LoRA (8-step)",
+            repo=_COMFY,
+            file=_ADAPTER,
+            pairs_with="SenseNova U1.6 (INT8 ConvRot)",
+            strength=1.0,
+            settings=SamplingSettings(
+                "Turbo 8-step", steps=8, cfg=1.0, sampler="euler", scheduler="simple",
+                negative_prompt=True,
+                note="8 steps at CFG 1, euler on the simple scheduler — the released workflow's Turbo "
+                     "arm exactly, negative branch kept because the template wires one.",
+                source=_TEMPLATE + " nodes 27 (LoraLoaderModelOnly strength 1), 35 (PrimitiveInt 8), "
+                       "38 (PrimitiveFloat 1.0), 16 and 67 (KSampler euler/simple)"),
+            pref_key="sensenova_turbo_lora",
+            source=f"https://huggingface.co/{_COMFY}",
+        ),
+    ),
+    # The binding that makes the entry live: form.py:778, launch.py:1419 and preview_worker.py:106 all
+    # reach a speed LoRA through preview_speed(), and it returns None unless this names it. The
+    # Samples tab's Turbo strength box is on from here: its default 1.0 is the vendor's, and 0 puts
+    # every preview back on the Quality arm.
+    preview_speed_lora="SenseNova U1.6 Turbo LoRA (8-step)",
+
     # No family options. The one this family had — a Samples-tab row choosing whether the resolution
     # noise scale follows the render or the size the LoRA trained at — is gone: the reference has no
     # such choice, and the alternative could not be tested on fixed weights. sampling.py records it.

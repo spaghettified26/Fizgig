@@ -132,7 +132,7 @@ U1.6 isn't offered for fine-tuning at all, and it carries a reason for every sha
 | EMA over a short run | The short-run decay is sized to the run, and no U16 run has been measured to size one from. |
 | Category masters | A Muon category split is an optimizer choice nobody has compared on U1.6. |
 
-Four more absences that aren't in that table:
+Four more things the table above doesn't cover:
 
 **No "In pieces".** That is the Studio's clip tick, and this family renders stills and has no workbench engine — the absence below covers it. Block swap went the other way since this page was written: ComfyUI streams the model per transformer layer, and Fizgig now does too. `max_blocks_to_swap` caps it at 40 of the 42 blocks, `enable_block_swap` hands the streamed tail to the shared offloader, and the measured figures are in [Memory: what the card measured](#memory-what-the-card-measured).
 
@@ -140,7 +140,7 @@ Four more absences that aren't in that table:
 
 **No Repair Studio, and no other workbench tab.** Studio, Explore, Compare and Royale all render through a workbench engine, and there is no U16 one yet. `workbench_follows_samples` is set, because a CFG family sets it, but it's inert until an engine exists.
 
-**No fast previews from a speed LoRA.** The vendor's 8-step adapter is the Turbo sampling arm, and the arm itself is on the Samples tab — 8 steps at CFG 1.0 — but it isn't wired up as a Speed-ups tick: that would surface a strength box and preview behaviour nobody has judged on a card.
+**Fast previews from a speed LoRA.** The vendor's 8-step adapter is both the Turbo sampling arm and a Speed-ups entry, fetched with the family like every other family's: the Samples tab carries a Turbo LoRA strength box, and at 1 the previews render in 8 steps at CFG 1.0 with the Steps and CFG boxes switching to match, while at 0 they stay on the Quality arm's 50 steps at CFG 4.0. The box defaults to the vendor's 1.0: the loader scales an adapter by alpha/rank, and the file carries alpha 8.0 on rank 128, so 1.0 is what the released workflow ships with rather than a figure picked here. Nobody has rendered the 8-step arm on a card. Previews only — never the saved LoRA.
 
 ## Memory: what the card measured
 
