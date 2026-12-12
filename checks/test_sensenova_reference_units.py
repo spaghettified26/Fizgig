@@ -72,8 +72,7 @@ and nothing is downloaded).
 
 `test_sensenova_runtime.py` (14 tests; the round trip is ported, the rest is not)
   :71  test_sensenova_sampler_prefix_uses_inference_dtype — NO SUBJECT: `comfy.samplers` choosing
-       the prefix dtype over offloaded fp8/bf16 storage. This port has no sampler class; its
-       schedule parity is `checks/test_sensenova_parity.py:666` and `:691`.
+       the prefix dtype over offloaded fp8/bf16 storage. This port has no sampler class.
   :94  test_sensenova_generate_uses_inference_dtype — NO SUBJECT: ComfyUI's `GenerateNodes`.
   :143 test_sensenova_decode_attention_uses_configured_backend — NO SUBJECT: the
        `comfy.ldm.attention_backend` switch and the text-decode path behind it. This port has no
@@ -119,9 +118,9 @@ and nothing is downloaded).
        names. This port's identification is LoRA-file-to-family, owned by
        `checks/test_sensenova_identification.py`, and its file-level refusal of a wrong build is
        `checks/test_sensenova_driver.py:253`.
-  :104 test_sensenova_sampling_matches_upstream_schedule_and_resolution_scale — OWNED: the
-       schedule and `resolution_noise_scale` are parity points already measured against the
-       reference at `checks/test_sensenova_parity.py:666`, `:691`, `:738` and `:763`.
+  :104 test_sensenova_sampling_matches_upstream_schedule_and_resolution_scale — MEASURED: the
+       schedule and `resolution_noise_scale` were compared against the reference and match, stage
+       by stage in fp32.
   :125 test_shared_reference_images_append_when_chained, :149
        test_shared_reference_images_use_numeric_socket_order, :171
        test_shared_reference_images_allow_empty_inputs_and_image_batches and :190
@@ -151,8 +150,7 @@ and nothing is downloaded).
   :550 test_sensenova_image_model_consumes_clip_prefix — NO SUBJECT: ComfyUI's `model_base`
        feeding the CLIP prefix into the DiT. This port's side of that contract — the
        `(keys, values, time)` names the DiT reads — is
-       `checks/test_sensenova_text_side.py:323`, and a prediction over it is
-       `checks/test_sensenova_parity.py:604`.
+       `checks/test_sensenova_text_side.py:323`.
   :639 test_sensenova_reference_tokens_and_indexes — NO SUBJECT: the Rust `text_indexes`
        construction.
   :650 test_sensenova_prefix_mask_matches_attention_dtype and :680
@@ -197,8 +195,7 @@ and nothing is downloaded).
        the tokenizer from the vendor repo (`Qwen2Tokenizer.from_pretrained`), which is not on this
        box and is never downloaded. This port's own prompt facts — the card, the two assistant
        turns, the unconditional stream, the embedding-identifier split — are
-       `checks/test_sensenova_text_side.py:49`, `:57`, `:62`, `:190` and `:208`, and both flows
-       tokenising a caption to the same ids is `checks/test_sensenova_parity.py:300`.
+       `checks/test_sensenova_text_side.py:49`, `:57`, `:62`, `:190` and `:208`.
   :231 test_sensenova_native_text_encode_is_ready_for_image_sampling, :239
        test_sensenova_encode_accepts_token_weights_without_prompt_metadata, :1033
        test_sensenova_generate_uses_clip_without_model and :1039

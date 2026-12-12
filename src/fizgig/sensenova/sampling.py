@@ -135,8 +135,7 @@ def noise_scaling(sigma, noise, latent_image, noise_scale=NOISE_SCALE, max_denoi
     `resolution_noise_scale(h, w, noise_scale=self.noise_scale)` off the latent too
     (comfy/ldm/sensenova/sampling.py:62-69), and the DiT embeds the same number into every forward
     (model.py:553). A second source for the noise alone would put the two out of step inside one
-    step, so `checks/test_sensenova_parity.py` holds this function against the reference bit for
-    bit — that comparison is what an override would have to beat."""
+    step, and the reference's own numbers are what an override would have to beat."""
     sigma = _reshape_sigma(sigma, noise.ndim)
     scale = resolution_noise_scale(latent_image.shape[-2], latent_image.shape[-1],
                                    noise_scale=noise_scale)

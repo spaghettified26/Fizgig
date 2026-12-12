@@ -17,8 +17,7 @@ What the port keeps, and why each is load-bearing:
 * ``eps = 1e-6`` at every one of the seven normalisation sites (the four 64-wide Q/K norms per
   block, the two block norms, the final norm). The reference passes it explicitly at all eight of
   its sites (``model.py:198-201, 301-302, 359, 689``); diffusers' U1.6 pipeline uses 1e-5 and the
-  previous attempt copied that. The failure is silent — different pictures, no error — and a
-  1e-5/1e-6 swap is inside the parity comparison in ``checks/test_sensenova_parity.py``.
+  previous attempt copied that. The failure is silent — different pictures, no error.
 * Attention is **32 query heads over 8 key/value heads of ``head_dim`` 128** (GQA, each KV head
   serving four), with the temporal / vertical / horizontal RoPE split 64 / 32 / 32 across the head
   dimension and its own theta per axis (5e6 / 1e4 / 1e4). A single-head 128 attention was the
@@ -91,7 +90,7 @@ PATCH_SIZE = 16
 MERGED_PATCH_SIZE = 32
 
 # Every normalisation site. See the module docstring: 1e-5 is the diffusers value and it is wrong
-# for this model — checks/test_sensenova_parity.py is what keeps it from coming back.
+# for this model.
 NORM_EPS = 1e-6
 
 # Timestep / noise-scale sinusoidal embedding (comfy/ldm/modules/diffusionmodules/util.py:229).
@@ -415,7 +414,7 @@ class DecoderLayer(nn.Module):
     def forward(self, image, image_rope, prefix_key, prefix_value):
         # Not optional: with the attention reading the raw stream the prediction drifts 5.827e-01 at
         # 64x64 and 9.068e-01 at 100x68 against a peak of 13.26, where the norm leaves 1.431e-06 and
-        # 3.815e-06 — the SDPA-vs-attention_basic route alone (checks/test_sensenova_parity.py).
+        # 3.815e-06 — the SDPA-vs-attention_basic route alone.
         image = image + self.self_attn.forward_generation(
             self.input_layernorm(image), image_rope, prefix_key, prefix_value)
         return image + self.mlp(self.post_attention_layernorm(image))

@@ -241,28 +241,24 @@ class SenseNovaU16Driver(FamilyDriver):
     def load_planned(self, path, device, precision: str, blocks_to_swap: int):
         """The published file's int8 codes are already the base, so there is nothing to re-quantise.
 
-        H3 and Qwen Image 2.1 make the same choice in their own ``load_planned``. Two requests take
-        the shared decode-then-quantise path instead, both deliberately. NF4 genuinely needs the dense
-        decode. A swapped run cannot take the resident form at all: the classic mover pairs a block by
-        ``weight.data`` (``krea2/offloading.py:weighs_to_device``), and a resident ConvRot Linear has
-        no weight parameter to pair — its codes are the ``.qdata``/``.wscale`` buffers, and reading
-        ``.weight`` there only materializes a throwaway decode, which is why the request is refused
-        with a warning naming the cost rather than accepted quietly. ``(dit, 0)`` says no blocks moved.
+        H3 and Qwen Image 2.1 make the same choice in their own ``load_planned``. NF4 genuinely needs
+        the dense decode, so an nf4 request goes the shared way; an int8 run keeps its codes at every
+        footprint, swapped included. The H2D mover pairs a resident ConvRot Linear by its own
+        ``.qdata``/``.wscale`` buffers (``sensenova/offloading.py:SenseNovaStreamOffloader._swap_entry``)
+        and streams the codes themselves — ~1 byte/param, the same traffic a dense decode would pay for a
+        weight it never needs. The requantisation (0.90–8.62% off the checkpoint against 0.47% for the
+        file's own codes) therefore never runs for this family, at any footprint.
         """
         if precision != "int8":
             return None
-        if int(blocks_to_swap or 0) > 0:
-            logger.warning(
-                f"[precision] U1.6 int8 with {blocks_to_swap} blocks swapped: a resident ConvRot Linear "
-                f"has no weight parameter for the classic mover to pair (its codes are the .qdata/"
-                f".wscale buffers), so this run falls back to the shared decode-then-quantise base — "
-                f"0.90-8.62% off the checkpoint against 0.47% for the file's own codes. The steady "
-                f"state is ~1 byte/param either way, so turning block swap off keeps the better base "
-                f"at no memory cost.")
-            return None
         self._refuse_wrong_build(path)
+        swap = int(blocks_to_swap or 0)
+        dit = loader.load_dit(path, device, int8_resident=True)
+        if swap:
+            self.enable_block_swap(dit, swap, device, supports_backward=True, send_only=True)
+            return dit, swap
         logger.info("[precision] U1.6 int8 ConvRot: keeping the file's own codes, no re-quantisation")
-        return loader.load_dit(path, device, int8_resident=True), 0
+        return dit, 0
 
     def load_dit(self, path: str, device):
         """The generation DiT, decoded from the published int8 ConvRot file.
@@ -313,19 +309,22 @@ class SenseNovaU16Driver(FamilyDriver):
         return (len(dit.layers) if dit is not None else self.description.n_blocks) - 2
 
     def enable_block_swap(self, dit, num_blocks, device, supports_backward=True, send_only=False):
-        """Hand the streamed blocks to the shared offloader — the family builds no mover of its own.
+        """Hand the streamed blocks to the family's own mover — ``sensenova/offloading.py``.
 
         Called with the DiT on CPU (families/quant.py:186), and the base contract
         (families/driver.py:145) is to leave everything the offloader does not own on `device`: that
-        move happens at the end here. What can be streamed is decided by what the classic mover pairs:
-        it wants a block's ``weight.data``, so the re-quantised int8 base streams (its codes are the
-        weight and its scale a registered buffer) and the shared 4-bit form does not (its packed bytes
-        are plain attributes only the ring can move). The resident ConvRot base streams neither way — a
-        resident Linear has no weight parameter to pair — which is why ``load_planned`` refuses a
-        swapped resident run rather than building one whose swap would move nothing.
+        move happens at the end here. The mover is the shared H2D ring's class with this family's
+        pairing applied, so ``krea2/offloading.py`` stays untouched and every other family streams
+        exactly what it streamed before. What it streams is decided by what it pairs: a resident
+        ConvRot Linear's own codes — its ``.qdata``/``.wscale`` buffers, the file's int8 precision,
+        never a dense decode — so the resident build ``load_planned`` returns is the same build
+        swapped and unswapped. The re-quantised int8 base streams as before (its codes are the weight
+        and its scale a registered buffer), and the shared 4-bit form does not (its packed bytes are
+        plain attributes only the ring can move).
         """
         from fizgig.families.quant import pin_swap_ok
-        from fizgig.krea2.offloading import BlockSwapConfig, create_offloader
+        from fizgig.krea2.offloading import BlockSwapConfig
+        from fizgig.sensenova.offloading import create_offloader
 
         device = torch.device(device)
         blocks = list(dit.layers)

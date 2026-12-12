@@ -92,7 +92,7 @@ _ADAPTER = "loras/sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors"
 # second download for this family, since whether the driver's text loader accepts a PE build at all is
 # not known here. Prompt enhancement itself is unmeasured.
 
-def _preset(rank=32, lr=1e-5, epochs=30, mp="1.0"):
+def _preset(rank=32, lr=1e-4, adaptive=("5e-5", "2e-4"), epochs=30, mp="0.25"):
     """The Training-tab preset's values, in the standard layer's keys — the shape moss_image.py:39 uses.
 
     Rank 32 with alpha matching, as the community trains this model: ai-toolkit's `sensenova_u16`
@@ -100,22 +100,27 @@ def _preset(rank=32, lr=1e-5, epochs=30, mp="1.0"):
     *SenseNova U1.6 LoRA Training* guide, 30 Nov 2026), and the same rank turns up in the upstream
     style-training experiments (github.com/OpenSenseNova/SenseNova-U1#325).
 
-    On Automagic v3 at its own 1e-5 starting rate, not on Muon: Muon ran on the card across the
-    arms (`scratch-user/u16-runs`, rank 32 / alpha 32, 2 epochs each) — A and B on the adaptive
-    band from 2e-4, C flat at 1e-4 — and did not reach likeness even over more epochs at 1e-4,
-    while Automagic v3 did at 1e-5. It owns its rate (`training/optimizers.py:owns_its_rate`), so
-    Adaptive LR, per-image LR and the look warm-up stand down and the Learning Rate box carries the
-    value it starts from — the shape minimax_image.py:61 and minimax.py:24 have. Thirty epochs
-    saved every one is the house pattern, and every epoch is saved to pick from.
+    On Muon with Adaptive LR, as every other picture family's preset is: the card run that reached
+    likeness was 30 epochs (780 steps) at 0.25 MP from 1e-4 over the band 5e-5 to 2e-4. The Learning
+    Rate box holds the value it starts from — the band's geometric mean — and Muon matches AdamW's
+    step size, so the usual rates apply (`form.py:1426`). Thirty epochs saved every one is the house
+    pattern, and every epoch is saved to pick from. The size is the run's own, not a larger one: 0.25
+    MP is what reached likeness, it is the repo's house default for the size box, and the memory
+    figures below are measured at it (12.0 GB on INT8 against 12.7 at 1.0 MP).
     """
+    lo, hi = adaptive
     return {
         "NETWORK_DIM": rank, "NETWORK_ALPHA": rank, "NETWORK_TYPE": "LoRA (standard)", "LEARNING_RATE": lr,
         "MAX_TRAIN_EPOCHS": epochs, "SAVE_EVERY_N_EPOCHS": 1, "SEED": 42,
-        "ADAPTIVE_LR": False,
-        "OPTIMIZER_TYPE": "automagic3", "OPTIMIZER_ARGS": "", "GRADIENT_ACCUMULATION": 1,
+        "ADAPTIVE_LR": adaptive is not None, "ADAPTIVE_LR_MIN": lo, "ADAPTIVE_LR_MAX": hi,
+        "OPTIMIZER_TYPE": "muon",
+        # spelled out, not imported: training/optimizers.py loads torch and this description stays
+        # torch-free (checks/test_sensenova_import_torch_free.py) — the same values as MUON_DEFAULT_ARGS
+        "OPTIMIZER_ARGS": "adjust_lr_fn=match_rms_adamw weight_decay=0.01 momentum=0.95 nesterov=True ns_steps=5",
+        "GRADIENT_ACCUMULATION": 1,
         "MAX_GRAD_NORM": 1.0, "DATASET_MEGAPIXELS": mp, "BLOCKS_SWAP": "Auto (detect from GPU)",
         "FAMILY_PRECISION": "Auto (fits your free VRAM)", "FAMILY_EMA": "0.98 (recommended)",
-        "KREA2_LOSS_WATCH": True, "KREA2_PER_IMAGE_LR": False, "KREA2_AUTO_RECAPTION": False,
+        "KREA2_LOSS_WATCH": True, "KREA2_PER_IMAGE_LR": True, "KREA2_AUTO_RECAPTION": False,
         "KREA2_WARMUP_LOOK": False, "FAMILY_EDIT": False, "FAMILY_SLIDER": False, "FAMILY_FAST_ID": False,
     }
 
@@ -137,11 +142,10 @@ SENSENOVA_U16 = FamilyDescription(
     experimental=True,
 
     # Start warns when a LoRA's rate sits outside this band (launch.py:616). The span is Vimoo's, to the
-    # digit; Fibo 2 carries the same top under a 3e-5 floor. It is NOT a third-to-three-times of this
-    # family's own preset any more — the preset runs Automagic v3 at 1e-5, and Automagic owns its rate, so
-    # the check is skipped for it (launch.py:613's guard) and the band only ever answers a hand-set rate on
-    # an optimizer that does not set one. "lora" only: this family offers no slider and no edit preset, and
-    # no fine-tune at all.
+    # digit; Fibo 2 carries the same top under a 3e-5 floor. The preset starts inside it — Muon at 1e-4
+    # over the band 5e-5 to 2e-4 — so the check never warns for the preset, and answers a hand-set rate
+    # outside the span. "lora" only: this family offers no slider and no edit preset, and no fine-tune
+    # at all.
     start_lr_bands=(("lora", 3.3e-5, 3e-4),),
 
     # ---- model files: the SDXL single-file shape (sdxl.py:54-72) ---------------------------------
@@ -278,14 +282,13 @@ SENSENOVA_U16 = FamilyDescription(
     #
     # The 8-bit per-block saving stands at 0.173 GB, from (12376 − 8833) / 20 — the same simulated
     # 24 GiB card, precision, picture and previews-off, once with no swap and once with 20 of the 42
-    # blocks streamed. 20 because the shared ring streams `blocks_to_swap + ring_size` and takes its
-    # two card buffers out of the resident set (krea2/offloading.py:140), so every swapped block
-    # counts and `swap_ring_slots` stays at 0. Neither run loads the branch, so residency does not
-    # touch the pair, and both sides of it are the same requantised form — the no-swap run predates
-    # the resident path and the swapped run still falls back to the shared decode
-    # (driver.load_planned refuses a swapped resident run and names the cost), so the division is
-    # like-for-like. It lands where the weights say it should: ~95 % of the 8.17 GB int8 base sits
-    # in the 42 blocks, about 0.19 GB each.
+    # blocks streamed. 20 because the ring streams `blocks_to_swap + ring_size` and takes its two card
+    # buffers out of the resident set, so every swapped block counts and `swap_ring_slots` stays at 0.
+    # Neither run loads the branch, so residency does not touch the pair; what differs is that the
+    # swapped side streams the file's own codes rather than a decode (sensenova/offloading.py), which
+    # makes the pair like-for-like on bytes and leaves the figure conservative — a decoded master would
+    # have cost more per block than the codes do. It lands where the weights say it should: ~95 % of
+    # the 8.17 GB int8 base sits in the 42 blocks, about 0.19 GB each.
     #
     # The 4-bit entry keeps 0.0 — none was measured, and the first attempt showed what that costs:
     # the Auto plan is the only thing that sets a swap count, it reads this field to set it, and a
@@ -301,9 +304,12 @@ SENSENOVA_U16 = FamilyDescription(
     # batch_auto stays unset: we measured what a second picture costs, not that it trains faster.
     batch_gb=(0.46, 0.0),
     batch_training=True,
-    # network_types: left at the ("lora",) default, i.e. LoKR is off. LoKR's factorised decomposition
-    # has no parity against anything in the reference — ComfyUI loads one naming, and the vendor
-    # adapter is a plain rank-128 LoRA — and no LoKR checkpoint of this model exists to test one on.
+    # network_types: LoKR is on offer alongside the plain LoRA, on the shared machinery alone — the
+    # format is dotted with the `diffusion_model.` prefix, so a LoKR file takes the LyCORIS standard
+    # stems (no kohya special case). The parity gap that kept it at the default closed on 11 Dec 2026:
+    # the preset's own run with LoKR in place of the plain LoRA came out practically identical, and its
+    # saved file validated in ComfyUI.
+    network_types=("lora", "lokr"),
     precisions=("int8", "nf4"),           # the same weights at two sizes — a small card gets the smaller
     auto_precisions=(),                   # default: every offered precision. Auto walks the ladder now:
     #                                       int8 where the measured peak fits, the NF4 form where the

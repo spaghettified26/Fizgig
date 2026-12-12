@@ -86,9 +86,9 @@ def _adapter_keys():
 def _tiny_dit():
     """The real generation DiT, at 32 wide over its own 42 blocks, constants restored afterwards.
 
-    The save path cares about the tree's names, and these are the names the checkpoint carries
-    (`test_sensenova_parity.py` holds the tree against the reference module-for-module), so the
-    shrink is the cheapest way to walk a real 294-module block map instead of a hand-drawn stand-in.
+    The save path cares about the tree's names, and these are the names the checkpoint carries, so
+    the shrink is the cheapest way to walk a real 294-module block map instead of a hand-drawn
+    stand-in.
     """
     saved = {k: getattr(dit_tree, k) for k in _SHRUNK}
     for k, v in zip(_SHRUNK, _TINY):
